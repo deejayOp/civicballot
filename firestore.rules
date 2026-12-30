@@ -1,0 +1,414 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'opiasadeejay399@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasStaffRole() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'org_admin', 'election_officer'] &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isStaff() {
+      return isSuperAdmin() || hasStaffRole();
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'organizationId', 'status', 'avatarUrl', 'voterNumber', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['super_admin', 'org_admin', 'election_officer', 'voter'] &&
+        data.status in ['active', 'inactive'] &&
+        (!('organizationId' in data) || (data.organizationId is string && data.organizationId.size() <= 128)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500000)) &&
+        (!('voterNumber' in data) || (data.voterNumber is string && data.voterNumber.size() <= 40));
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'emailVerified', 'twoFactorEnabled', 'twoFactorSecret', 'passwordHash', 'rememberMe', 'sessionTimeoutMinutes', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 200 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('emailVerified' in data) || data.emailVerified is bool) &&
+        (!('twoFactorEnabled' in data) || data.twoFactorEnabled is bool) &&
+        (!('twoFactorSecret' in data) || (data.twoFactorSecret is string && data.twoFactorSecret.size() <= 64)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 200)) &&
+        (!('rememberMe' in data) || data.rememberMe is bool) &&
+        (!('sessionTimeoutMinutes' in data) || data.sessionTimeoutMinutes is int);
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['name', 'type', 'status', 'createdBy']) &&
+        data.keys().hasOnly(['name', 'type', 'description', 'address', 'contactEmail', 'logoUrl', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.type in ['Barangay', 'SK', 'School', 'Cooperative', 'Company', 'Association'] &&
+        data.status in ['active', 'inactive'] &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 200)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500000));
+    }
+
+    function isValidElection(data) {
+      return data.keys().hasAll(['organizationId', 'title', 'status', 'startAt', 'endAt', 'createdBy']) &&
+        data.keys().hasOnly(['organizationId', 'title', 'description', 'bannerUrl', 'status', 'startAt', 'endAt', 'allowQrVoting', 'requireFaceVerification', 'totalBallotsCast', 'invalidBallots', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.organizationId is string && data.organizationId.size() <= 128 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 180 &&
+        data.status in ['draft', 'published', 'open', 'closed', 'archived'] &&
+        data.startAt is string && data.startAt.size() <= 64 &&
+        data.endAt is string && data.endAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 500000)) &&
+        (!('allowQrVoting' in data) || data.allowQrVoting is bool) &&
+        (!('requireFaceVerification' in data) || data.requireFaceVerification is bool) &&
+        (!('totalBallotsCast' in data) || data.totalBallotsCast is int) &&
+        (!('invalidBallots' in data) || data.invalidBallots is int);
+    }
+
+    function isValidPosition(data) {
+      return data.keys().hasAll(['electionId', 'title', 'maxWinners', 'sortOrder']) &&
+        data.keys().hasOnly(['electionId', 'title', 'description', 'maxWinners', 'sortOrder', 'createdAt']) &&
+        data.electionId is string && data.electionId.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.maxWinners is int && data.maxWinners >= 1 && data.maxWinners <= 50 &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 600));
+    }
+
+    function isValidCandidate(data) {
+      return data.keys().hasAll(['electionId', 'positionId', 'name', 'ballotNumber', 'status']) &&
+        data.keys().hasOnly(['electionId', 'positionId', 'organizationId', 'name', 'party', 'ballotNumber', 'photoUrl', 'posterUrl', 'biography', 'platform', 'status', 'voteCount', 'createdAt']) &&
+        data.electionId is string && data.electionId.size() <= 128 &&
+        data.positionId is string && data.positionId.size() <= 128 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.ballotNumber is int && data.ballotNumber >= 1 && data.ballotNumber <= 999 &&
+        data.status in ['approved', 'pending', 'withdrawn', 'disqualified'] &&
+        (!('organizationId' in data) || (data.organizationId is string && data.organizationId.size() <= 128)) &&
+        (!('party' in data) || (data.party is string && data.party.size() <= 120)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500000)) &&
+        (!('posterUrl' in data) || (data.posterUrl is string && data.posterUrl.size() <= 500000)) &&
+        (!('biography' in data) || (data.biography is string && data.biography.size() <= 2000)) &&
+        (!('platform' in data) || (data.platform is string && data.platform.size() <= 2000)) &&
+        (!('voteCount' in data) || data.voteCount is int);
+    }
+
+    function isValidVoterRecord(data) {
+      return data.keys().hasAll(['userId', 'organizationId', 'electionId', 'voterNumber', 'fullName', 'approvalStatus']) &&
+        data.keys().hasOnly(['userId', 'organizationId', 'electionId', 'voterNumber', 'fullName', 'approvalStatus', 'qrToken', 'registeredAt', 'approvedBy']) &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.organizationId is string && data.organizationId.size() <= 128 &&
+        data.electionId is string && data.electionId.size() <= 128 &&
+        data.voterNumber is string && data.voterNumber.size() <= 40 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140 &&
+        data.approvalStatus in ['pending', 'approved', 'rejected', 'disabled'] &&
+        (!('qrToken' in data) || (data.qrToken is string && data.qrToken.size() <= 128)) &&
+        (!('registeredAt' in data) || (data.registeredAt is string && data.registeredAt.size() <= 64)) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128));
+    }
+
+    function isValidBallotLock(data, lockId) {
+      return data.keys().hasAll(['electionId', 'voterUid', 'receiptHash', 'castAt']) &&
+        data.keys().hasOnly(['electionId', 'voterUid', 'receiptHash', 'castAt']) &&
+        data.electionId is string && data.electionId.size() <= 128 &&
+        data.voterUid == request.auth.uid &&
+        lockId == data.electionId + '_' + request.auth.uid &&
+        data.receiptHash is string && data.receiptHash.size() >= 8 && data.receiptHash.size() <= 128 &&
+        data.castAt is string && data.castAt.size() <= 64;
+    }
+
+    function isValidBallot(data) {
+      return data.keys().hasAll(['electionId', 'receiptHash', 'selections', 'castAt']) &&
+        data.keys().hasOnly(['electionId', 'organizationId', 'receiptHash', 'isInvalid', 'selections', 'castAt']) &&
+        data.electionId is string && data.electionId.size() <= 128 &&
+        data.receiptHash is string && data.receiptHash.size() >= 8 && data.receiptHash.size() <= 128 &&
+        data.selections is list && data.selections.size() <= 30 &&
+        (data.selections.size() == 0 || data.selections[0] is string) &&
+        data.castAt is string && data.castAt.size() <= 64 &&
+        (!('organizationId' in data) || (data.organizationId is string && data.organizationId.size() <= 128)) &&
+        (!('isInvalid' in data) || data.isInvalid is bool);
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['siteName', 'maintenanceMode']) &&
+        data.keys().hasOnly(['siteName', 'tagline', 'logoUrl', 'maintenanceMode', 'accentTheme', 'sessionTimeoutMinutes', 'defaultLanguage', 'allowRegistration', 'enableEmailNotifications', 'lastBackupAt', 'updatedAt']) &&
+        data.siteName is string && data.siteName.size() >= 2 && data.siteName.size() <= 120 &&
+        data.maintenanceMode is bool &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 240)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500000)) &&
+        (!('accentTheme' in data) || (data.accentTheme is string && data.accentTheme.size() <= 40)) &&
+        (!('sessionTimeoutMinutes' in data) || (data.sessionTimeoutMinutes is int && data.sessionTimeoutMinutes >= 1 && data.sessionTimeoutMinutes <= 1440)) &&
+        (!('defaultLanguage' in data) || (data.defaultLanguage is string && data.defaultLanguage.size() <= 10)) &&
+        (!('allowRegistration' in data) || data.allowRegistration is bool) &&
+        (!('enableEmailNotifications' in data) || data.enableEmailNotifications is bool) &&
+        (!('lastBackupAt' in data) || (data.lastBackupAt is string && data.lastBackupAt.size() <= 64)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidDebate(data) {
+      return data.keys().hasAll(['electionId', 'title', 'scheduledAt', 'venue']) &&
+        data.keys().hasOnly(['electionId', 'title', 'scheduledAt', 'venue', 'streamUrl', 'speakers', 'status', 'createdAt']) &&
+        data.electionId is string && data.electionId.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
+        data.scheduledAt is string && data.scheduledAt.size() <= 64 &&
+        data.venue is string && data.venue.size() <= 200 &&
+        (!('streamUrl' in data) || (data.streamUrl is string && data.streamUrl.size() <= 400)) &&
+        (!('speakers' in data) || (data.speakers is string && data.speakers.size() <= 500)) &&
+        (!('status' in data) || (data.status is string && data.status.size() <= 40));
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'body', 'publishedAt']) &&
+        data.keys().hasOnly(['electionId', 'organizationId', 'title', 'body', 'category', 'authorName', 'publishedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 3000 &&
+        data.publishedAt is string && data.publishedAt.size() <= 64 &&
+        (!('electionId' in data) || (data.electionId is string && data.electionId.size() <= 128)) &&
+        (!('organizationId' in data) || (data.organizationId is string && data.organizationId.size() <= 128)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+        (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 120));
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'type', 'title', 'message', 'read']) &&
+        data.keys().hasOnly(['recipientUid', 'type', 'title', 'message', 'read', 'channel', 'createdAt']) &&
+        data.recipientUid is string && data.recipientUid.size() <= 128 &&
+        data.type is string && data.type.size() <= 60 &&
+        data.title is string && data.title.size() <= 160 &&
+        data.message is string && data.message.size() <= 500 &&
+        data.read is bool &&
+        (!('channel' in data) || (data.channel is string && data.channel.size() <= 40));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'action', 'targetType', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'deviceInfo', 'createdAt']) &&
+        data.actorUid == request.auth.uid &&
+        data.action is string && data.action.size() <= 120 &&
+        data.targetType is string && data.targetType.size() <= 80 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 200)) &&
+        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 1000)) &&
+        (!('deviceInfo' in data) || (data.deviceInfo is string && data.deviceInfo.size() <= 300));
+    }
+
+    function isValidLoginHistory(data) {
+      return data.keys().hasAll(['userId', 'method', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'method', 'browser', 'os', 'deviceType', 'status', 'createdAt']) &&
+        data.userId == request.auth.uid &&
+        data.method is string && data.method.size() <= 60 &&
+        data.status in ['success', 'failed'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('browser' in data) || (data.browser is string && data.browser.size() <= 80)) &&
+        (!('os' in data) || (data.os is string && data.os.size() <= 80)) &&
+        (!('deviceType' in data) || (data.deviceType is string && data.deviceType.size() <= 60));
+    }
+
+    // --- Collection Rules ---
+
+    // Connection test doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admin registry
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && (isOwner(adminId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin() && isValidId(adminId);
+    }
+
+    // Users public operational profile & isolated private PII
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isStaff());
+      allow list: if isStaff() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) && (
+        isSuperAdmin() ||
+        (isOwner(userId) && incoming().uid == request.auth.uid && incoming().role == 'voter' && incoming().status == 'active')
+      );
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) && (
+        isSuperAdmin() ||
+        (isStaff() && incoming().uid == existing().uid && incoming().role != 'super_admin') ||
+        (isOwner(userId) && incoming().uid == existing().uid && incoming().role == existing().role && incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'organizationId', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create, update: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isSuperAdmin()) && isValidUserPrivate(incoming()) && incoming().uid == userId;
+        allow delete: if isSuperAdmin();
+      }
+    }
+
+    // Organizations
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(orgId) && isStaff() && isValidOrganization(incoming()) && incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(orgId) && isStaff() && isValidOrganization(incoming()) && incoming().createdBy == existing().createdBy;
+      allow delete: if isValidId(orgId) && isSuperAdmin();
+    }
+
+    // Elections + Positions + Candidates
+    match /elections/{electionId} {
+      allow get: if isValidId(electionId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(electionId) && isStaff() && isValidElection(incoming()) && incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(electionId) && isSignedIn() && isValidElection(incoming()) && (
+        (isStaff() && (existing().status != 'archived' || isSuperAdmin()) && incoming().createdBy == existing().createdBy) ||
+        (existing().status == 'open' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalBallotsCast', 'invalidBallots', 'updatedAt']) &&
+          incoming().totalBallotsCast == existing().totalBallotsCast + 1 &&
+          incoming().invalidBallots >= existing().invalidBallots &&
+          incoming().invalidBallots <= existing().invalidBallots + 1 &&
+          existsAfter(/databases/$(database)/documents/ballotLocks/$(electionId + '_' + request.auth.uid)))
+      );
+      allow delete: if isValidId(electionId) && isStaff();
+
+      match /positions/{positionId} {
+        allow get: if isValidId(electionId) && isValidId(positionId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create, update: if isValidId(electionId) && isValidId(positionId) && isStaff() && isValidPosition(incoming()) && incoming().electionId == electionId;
+        allow delete: if isValidId(electionId) && isValidId(positionId) && isStaff();
+      }
+
+      match /candidates/{candidateId} {
+        allow get: if isValidId(electionId) && isValidId(candidateId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(electionId) && isValidId(candidateId) && isStaff() && isValidCandidate(incoming()) && incoming().electionId == electionId;
+        allow update: if isValidId(electionId) && isValidId(candidateId) && isSignedIn() && isValidCandidate(incoming()) && (
+          (isStaff() && incoming().electionId == existing().electionId) ||
+          (get(/databases/$(database)/documents/elections/$(electionId)).data.status == 'open' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['voteCount']) &&
+            incoming().voteCount == existing().voteCount + 1 &&
+            existsAfter(/databases/$(database)/documents/ballotLocks/$(electionId + '_' + request.auth.uid)))
+        );
+        allow delete: if isValidId(electionId) && isValidId(candidateId) && isStaff();
+      }
+    }
+
+    // Voters registry
+    match /voters/{voterId} {
+      allow get: if isValidId(voterId) && isSignedIn() && (isStaff() || existing().userId == request.auth.uid);
+      allow list: if isStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(voterId) && isSignedIn() && isValidVoterRecord(incoming()) && (
+        isStaff() || (incoming().userId == request.auth.uid && incoming().approvalStatus == 'pending')
+      );
+      allow update: if isValidId(voterId) && isStaff() && isValidVoterRecord(incoming()) && incoming().userId == existing().userId;
+      allow delete: if isValidId(voterId) && isStaff();
+    }
+
+    // Ballot Locks (Vote Once Only)
+    match /ballotLocks/{lockId} {
+      allow get: if isValidId(lockId) && isSignedIn() && (isStaff() || lockId.matches('^.*_' + request.auth.uid + '$'));
+      allow list: if isStaff() || (isSignedIn() && resource.data.voterUid == request.auth.uid);
+      allow create: if isValidId(lockId) && isSignedIn() &&
+        isValidBallotLock(incoming(), lockId) &&
+        get(/databases/$(database)/documents/elections/$(incoming().electionId)).data.status == 'open';
+      allow update, delete: if false;
+    }
+
+    // Anonymous Ballots
+    match /ballots/{ballotId} {
+      allow get: if isValidId(ballotId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(ballotId) && isSignedIn() &&
+        isValidBallot(incoming()) &&
+        get(/databases/$(database)/documents/elections/$(incoming().electionId)).data.status == 'open' &&
+        existsAfter(/databases/$(database)/documents/ballotLocks/$(incoming().electionId + '_' + request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    // Debates & Announcements
+    match /debates/{debateId} {
+      allow get: if isValidId(debateId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(debateId) && isStaff() && isValidDebate(incoming());
+      allow delete: if isValidId(debateId) && isStaff();
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(announcementId) && isStaff() && isValidAnnouncement(incoming());
+      allow delete: if isValidId(announcementId) && isStaff();
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().recipientUid == request.auth.uid || existing().recipientUid == 'all' || isStaff());
+      allow list: if isStaff() || (isSignedIn() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientUid == 'all'));
+      allow create: if isValidId(notificationId) && isSignedIn() && isValidNotification(incoming()) && (isStaff() || incoming().recipientUid == request.auth.uid);
+      allow update: if isValidId(notificationId) && isSignedIn() && isValidNotification(incoming()) &&
+        (isStaff() || (existing().recipientUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read'])));
+      allow delete: if isValidId(notificationId) && isStaff();
+    }
+
+    // Audit Logs (append-only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Login History
+    match /loginHistory/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && (existing().userId == request.auth.uid || isStaff());
+      allow list: if isStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(entryId) && isSignedIn() && isValidLoginHistory(incoming());
+      allow update, delete: if false;
+    }
+
+    // System Settings
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(settingId) && isSuperAdmin() && isValidSystemSettings(incoming());
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "CivicBallot",
+  "description": "Web-based election management and online voting platform with secure voter authentication, real-time result tallying, and multi-organization governance.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

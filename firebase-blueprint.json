@@ -1,0 +1,301 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public operational user profile and role assignment (PII stored separately).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "org_admin", "election_officer", "voter"] },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "voterNumber": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "status"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII and security metadata for a user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "emailVerified": { "type": "boolean" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "twoFactorSecret": { "type": "string", "maxLength": 64 },
+        "passwordHash": { "type": "string", "maxLength": 200 },
+        "rememberMe": { "type": "boolean" },
+        "sessionTimeoutMinutes": { "type": "integer" }
+      },
+      "required": ["uid", "email"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Civic or institutional organization running elections (Barangay, SK, School, Cooperative, Company, Association).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "type": { "type": "string", "enum": ["Barangay", "SK", "School", "Cooperative", "Company", "Association"] },
+        "description": { "type": "string", "maxLength": 1000 },
+        "address": { "type": "string", "maxLength": 300 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "type", "status", "createdBy"]
+    },
+    "Election": {
+      "title": "Election",
+      "description": "Election event belonging to an organization with schedule and lifecycle status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "published", "open", "closed", "archived"] },
+        "startAt": { "type": "string", "format": "date-time" },
+        "endAt": { "type": "string", "format": "date-time" },
+        "allowQrVoting": { "type": "boolean" },
+        "requireFaceVerification": { "type": "boolean" },
+        "totalBallotsCast": { "type": "integer" },
+        "invalidBallots": { "type": "integer" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "title", "status", "startAt", "endAt", "createdBy"]
+    },
+    "Position": {
+      "title": "Position",
+      "description": "Contested office within an election.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "electionId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "maxWinners": { "type": "integer" },
+        "sortOrder": { "type": "integer" }
+      },
+      "required": ["electionId", "title", "maxWinners", "sortOrder"]
+    },
+    "Candidate": {
+      "title": "Candidate",
+      "description": "Candidate running for a position in an election.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "electionId": { "type": "string", "maxLength": 128 },
+        "positionId": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "party": { "type": "string", "maxLength": 120 },
+        "ballotNumber": { "type": "integer" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "biography": { "type": "string", "maxLength": 2000 },
+        "platform": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["approved", "pending", "withdrawn", "disqualified"] },
+        "voteCount": { "type": "integer" }
+      },
+      "required": ["electionId", "positionId", "name", "ballotNumber", "status"]
+    },
+    "VoterRecord": {
+      "title": "VoterRecord",
+      "description": "Voter accreditation entry for an organization and election.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "electionId": { "type": "string", "maxLength": 128 },
+        "voterNumber": { "type": "string", "maxLength": 40 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "disabled"] },
+        "qrToken": { "type": "string", "maxLength": 128 },
+        "registeredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "organizationId", "electionId", "voterNumber", "fullName", "approvalStatus"]
+    },
+    "BallotLock": {
+      "title": "BallotLock",
+      "description": "Immutable one-vote-per-voter lock without candidate choices.",
+      "type": "object",
+      "properties": {
+        "electionId": { "type": "string", "maxLength": 128 },
+        "voterUid": { "type": "string", "maxLength": 128 },
+        "receiptHash": { "type": "string", "maxLength": 128 },
+        "castAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["electionId", "voterUid", "receiptHash", "castAt"]
+    },
+    "AnonymousBallot": {
+      "title": "AnonymousBallot",
+      "description": "Anonymous ballot selections decoupled from voter identity.",
+      "type": "object",
+      "properties": {
+        "electionId": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "receiptHash": { "type": "string", "maxLength": 128 },
+        "isInvalid": { "type": "boolean" },
+        "selections": { "type": "array" },
+        "castAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["electionId", "receiptHash", "selections", "castAt"]
+    },
+    "DebateEvent": {
+      "title": "DebateEvent",
+      "description": "Candidate debate schedule entry.",
+      "type": "object",
+      "properties": {
+        "electionId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "scheduledAt": { "type": "string", "format": "date-time" },
+        "venue": { "type": "string", "maxLength": 200 },
+        "streamUrl": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["electionId", "title", "scheduledAt", "venue"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Official election news and commission bulletin.",
+      "type": "object",
+      "properties": {
+        "electionId": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "maxLength": 3000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "publishedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User or broadcast election notification.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "type", "title", "message", "read"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and operational audit trail.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "deviceInfo": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "targetType", "createdAt"]
+    },
+    "LoginHistoryItem": {
+      "title": "LoginHistoryItem",
+      "description": "Authentication and device history record for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "method": { "type": "string", "maxLength": 60 },
+        "browser": { "type": "string", "maxLength": 80 },
+        "os": { "type": "string", "maxLength": 80 },
+        "deviceType": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["success", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "method", "status", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Platform configuration, branding, theme, and maintenance settings.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "maintenanceMode": { "type": "boolean" },
+        "accentTheme": { "type": "string", "maxLength": 40 },
+        "sessionTimeoutMinutes": { "type": "integer" }
+      },
+      "required": ["siteName", "maintenanceMode"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public user profiles and RBAC roles."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner/Admin-only PII and 2FA settings."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Organizations managing elections."
+    },
+    "/elections/{electionId}": {
+      "schema": { "$ref": "#/entities/Election" },
+      "description": "Election master records."
+    },
+    "/elections/{electionId}/positions/{positionId}": {
+      "schema": { "$ref": "#/entities/Position" },
+      "description": "Election positions subcollection."
+    },
+    "/elections/{electionId}/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/Candidate" },
+      "description": "Election candidates subcollection."
+    },
+    "/voters/{voterId}": {
+      "schema": { "$ref": "#/entities/VoterRecord" },
+      "description": "Voter registrations and accreditation status."
+    },
+    "/ballotLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/BallotLock" },
+      "description": "Duplicate-vote prevention lock keyed by electionId_voterUid."
+    },
+    "/ballots/{ballotId}": {
+      "schema": { "$ref": "#/entities/AnonymousBallot" },
+      "description": "Anonymous cast ballots."
+    },
+    "/debates/{debateId}": {
+      "schema": { "$ref": "#/entities/DebateEvent" },
+      "description": "Candidate debate schedule."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Official election news and bulletins."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User notifications."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only security and action logs."
+    },
+    "/loginHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/LoginHistoryItem" },
+      "description": "User sign-in and device records."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Global platform configuration."
+    }
+  }
+}
