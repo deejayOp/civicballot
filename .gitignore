@@ -11,3 +11,6 @@ coverage/
 .vercel
 .aistudio/
 dev-dist/
+
+.vercel
+.env*

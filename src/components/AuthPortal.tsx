@@ -257,7 +257,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               <h2 className="text-3xl xl:text-4xl font-bold font-display leading-tight text-white">
                 {isAdminPortal
                   ? 'Manage candidates, verify voters, and canvass every ballot transparently.'
-                  : 'Every verified vote shapes your barangay, youth council, and community.'}
+                  : 'Every verified vote truly shapes your barangay, youth council, and community.'}
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed max-w-lg">
                 {isAdminPortal
